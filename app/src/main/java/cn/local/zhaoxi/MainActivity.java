@@ -300,7 +300,7 @@ public final class MainActivity extends Activity {
     gradient.setCornerRadius(dp(22));
     hero.setBackground(gradient);
     hero.setPadding(dp(20), dp(20), dp(20), dp(20));
-    long next = p.getLong("next", 0), opening = p.getLong("open", 0);
+    long next = p.getLong("next", 0);
     boolean busy = p.getLong("run", 0) != 0;
     boolean ready = Store.installed(this) && DingService.live != null && Alarm.exact(this);
     String issue = a.validate();
@@ -317,10 +317,7 @@ public final class MainActivity extends Activity {
     String detail;
     if (scheduled) {
       headline = Store.when(next, "M 月 d 日   HH:mm:ss");
-      detail =
-          opening > 0 && opening < next
-              ? "下次签到  ·  预计 " + Store.when(opening, "HH:mm:ss") + " 打开钉钉"
-              : "下次执行  ·  " + taskLabel();
+      detail = "下次执行  ·  " + taskLabel();
     } else if (busy) {
       headline = "任务进行中";
       detail = "结束后可在下方查看执行记录";
@@ -367,7 +364,7 @@ public final class MainActivity extends Activity {
   }
 
   String taskLabel() {
-    return a.clock ? (a.group ? "极速打卡和群签到" : "极速打卡") : "群签到";
+    return a.enter ? "钉钉考勤" : "仅打开钉钉";
   }
 
   void controlPlan(boolean stopTask) {
@@ -455,51 +452,27 @@ public final class MainActivity extends Activity {
       line.addView(text(a.random[i] ? a.range(i) : "固定时间", 13, MUTE));
       b.addView(line);
     }
-    b.addView(text("每个随机时段每天抽取一次。开启群签到时，会在时段内预留时间打开钉钉和定位。", 13, MUTE));
+    b.addView(text("每天每个时段仅抽取一次，按手机本地时间执行。", 13, MUTE));
     b = card();
-    title(b, "执行内容", null, null);
-    item(b, "极速打卡", "打开钉钉，等待打卡提示", toggle(a.clock, "极速打卡", v -> a.clock = v), null);
+    title(b, "考勤助手", null, null);
+    item(b, "进入考勤页", "未收到极速打卡成功提示时，尝试从工作台进入考勤页", toggle(a.enter, "进入考勤页", v -> a.enter = v), null);
     line(b);
-    item(b, "群签到", "签到结束后自动返回消息页", toggle(a.group, "群签到", v -> a.group = v), null);
-    if (a.group) {
-      item(
-          b,
-          "目标群",
-          a.name.isEmpty() ? "请输入群聊完整名称并置顶" : a.name,
-          text("编辑  ›", 14, BLUE),
-          this::groupName);
-      boolean calibrated = p.contains("point");
-      item(
-          b,
-          "签到按钮",
-          calibrated ? "已校准，点击此行可清除" : "优先识别文字，识别失败再校准",
-          text("校准  ›", 14, BLUE),
-          () -> {
-            if (!calibrated) trial(true);
-            else
-              new AlertDialog.Builder(this)
-                  .setTitle("签到按钮")
-                  .setItems(
-                      new String[] {"重新校准", "清除校准，使用文字识别"},
-                      (d, i) -> {
-                        if (i == 0) trial(true);
-                        else {
-                          p.edit().remove("point").apply();
-                          render();
-                        }
-                      })
-                  .show();
-          });
-    }
+    item(
+        b,
+        "未确认时再提醒",
+        "定时任务需本人处理时立即通知，约 2 分钟后再提醒一次",
+        toggle(a.remind, "未确认时再提醒", v -> a.remind = v),
+        null);
     gap(b, 8);
-    b.addView(button("试跑路线 · 不提交群签到", false, () -> trial(false)), box(-1, -2));
-    b.addView(text("打开钉钉就可能触发极速打卡，试跑和校准时也一样。", 13, MUTE));
+    b.addView(button("试跑考勤流程", false, this::trial), box(-1, -2));
+    gap(b, 6);
+    b.addView(text("打开钉钉可能触发极速打卡。需要刷脸或定位异常时会停止并提醒你。", 13, MUTE));
     b = card();
     title(b, "手机设置", null, null);
     item(
         b,
         "无障碍服务",
-        DingService.live != null ? "已连接，仅任务期间处理界面" : "允许查找群聊和操作签到按钮",
+        DingService.live != null ? "已连接，仅任务期间处理界面" : "用于进入考勤页和识别验证提示",
         text(DingService.live == null ? "去开启  ›" : "已连接", 14, DingService.live == null ? BLUE : OK),
         this::access);
     line(b);
@@ -530,29 +503,6 @@ public final class MainActivity extends Activity {
             a.minutes[i] / 60,
             a.minutes[i] % 60,
             true)
-        .show();
-  }
-
-  void groupName() {
-    EditText e = new EditText(this);
-    e.setSingleLine();
-    e.setText(a.name);
-    e.setHint("与消息列表完全一致");
-    e.setSelectAllOnFocus(true);
-    e.setFilters(new InputFilter[] {new InputFilter.LengthFilter(100)});
-    LinearLayout pad = stack(false);
-    pad.setPadding(dp(20), dp(8), dp(20), 0);
-    pad.addView(e);
-    new AlertDialog.Builder(this)
-        .setTitle("目标群名称")
-        .setView(pad)
-        .setPositiveButton(
-            "保存",
-            (d, i) -> {
-              a.name = e.getText().toString().trim();
-              save();
-            })
-        .setNegativeButton("取消", null)
         .show();
   }
 
@@ -686,16 +636,15 @@ public final class MainActivity extends Activity {
   void help() {
     show(
         "首次设置",
-        "1. 登录钉钉，确认已开启极速打卡。允许钉钉定位，置顶目标群，把「群签到」放在群聊底栏。使用唯一的群名。\n\n"
-            + "2. 在本应用设置日期、时间和任务。所有启用任务共用日期和时段。\n\n"
-            + "3. 允许无障碍、自启动、后台弹出、锁屏显示及通知，应用智能省电设为无限制。\n\n"
-            + "4. 试跑会打开钉钉，但不会提交群签到。按钮识别失败时再点校准，待蓝色提示条出现后点按钮中心。校准只在本机记录位置和颜色。\n\n"
-            + "5. 返回首页，点「开启计划」。锁屏或重启后请核对首次执行，遇到拍照、验证或定位异常请手动处理。结果以钉钉为准。");
+        "1. 登录钉钉，在工作台确认考勤入口和实际考勤范围。需要时请给钉钉开启定位权限。\n\n"
+            + "2. 选择日期和时段，开启无障碍、通知、自启动、后台弹出和锁屏显示，省电设为无限制。\n\n"
+            + "3. 试跑会打开钉钉，可能触发极速打卡。「进入考勤页」开启后，还会尝试进入工作台的「去打卡」或「考勤打卡」。\n\n"
+            + "4. 看到刷脸、定位异常或结果不明的通知，请本人打开钉钉核对。通知里的「已核对」仅取消二次提醒。\n\n"
+            + "5. 试跑后返回首页开启计划。锁屏或重启后请检查首次执行，以钉钉考勤记录为准。");
   }
 
   String summary() {
-    StringBuilder s = new StringBuilder(a.clock && !a.group ? "打开钉钉触发极速打卡" : taskLabel());
-    if (a.group) s.append("\n目标群　").append(a.name);
+    StringBuilder s = new StringBuilder(taskLabel());
     for (int i = 0; i < 2; i++)
       if (a.active[i]) s.append("\n").append(a.range(i)).append(a.random[i] ? " 内随机" : " 启动");
     return s.toString();
@@ -719,7 +668,7 @@ public final class MainActivity extends Activity {
   void access() {
     confirm(
         "无障碍服务",
-        "仅在执行时读取钉钉页面、点击按钮。校准模式会短暂读取屏幕以核对颜色，不保留截图。若单独启用锁屏输入，还会操作系统解锁界面。请在已下载的服务中选择「朝夕打卡」。",
+        "仅在任务期间识别钉钉页面，可进入工作台和考勤入口。不会代你刷脸或点击上下班打卡按钮。若单独启用锁屏输入，还会操作系统解锁界面。请在已下载的服务中选择「朝夕打卡」。",
         "前往设置",
         () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
   }
@@ -746,24 +695,12 @@ public final class MainActivity extends Activity {
     return true;
   }
 
-  void trial(boolean teach) {
-    if (a.group && a.name.isEmpty()) {
-      groupName();
-      return;
-    }
-    if (!a.group && !a.clock) {
-      toast("请至少选择一种任务");
-      return;
-    }
+  void trial() {
     if (!prerequisites()) return;
     confirm(
-        teach ? "校准签到按钮" : "试跑路线",
-        "现在会打开钉钉，可能触发极速打卡。不会提交群签到。"
-            + (teach ? "\n\n请等顶部出现蓝色校准提示，再点已完成定位的签到按钮中心。将保存按钮位置和 25 个颜色采样点，不保存截图。" : ""),
+        "试跑考勤流程",
+        "现在将打开钉钉，可能触发已开通的极速打卡。" + (a.enter ? "未收到成功提示时会尝试进入考勤页。" : "") + "如需刷脸或手动打卡，请本人操作。",
         "继续",
-        () -> {
-          long now = System.currentTimeMillis();
-          Alarm.begin(this, teach ? Alarm.TEACH : Alarm.TEST, now, now + 130000);
-        });
+        () -> Alarm.begin(this, Alarm.TEST));
   }
 }

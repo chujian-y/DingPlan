@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">朝夕打卡</string>
     <string name="service_name">朝夕打卡 · 钉钉操作</string>
-    <string name="why">仅在任务期间识别钉钉界面并操作指定群的签到入口。校准时会读取屏幕，在本机核对按钮颜色，不保存截图或上传内容。若另行启用锁屏密码，会尝试操作系统解锁界面。可随时关闭。</string>
+    <string name="why">仅在任务期间识别钉钉界面，可进入工作台的考勤入口。遇到人脸验证或定位异常会停止并提醒本人。若另行启用锁屏密码，会尝试操作系统解锁界面。可随时关闭。</string>
     <style name="Theme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">true</item>

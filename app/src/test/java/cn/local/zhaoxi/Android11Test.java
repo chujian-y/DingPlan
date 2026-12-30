@@ -4,9 +4,7 @@ import static org.junit.Assert.*;
 
 import android.app.*;
 import android.content.*;
-import android.graphics.Rect;
 import android.view.*;
-import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.*;
 import java.time.*;
 import org.junit.*;
@@ -73,10 +71,7 @@ public class Android11Test {
 
   @Test
   public void homeOnlyShowsPlanControlsAndHistory() {
-    Plan p = ready();
-    p.group = true;
-    p.name = "测试目标群";
-    Store.save(c, p);
+    ready();
     Store.record(c, "记录一");
     Store.record(c, "记录二");
     Store.record(c, "记录三");
@@ -84,21 +79,8 @@ public class Android11Test {
     try (var ctrl = Robolectric.buildActivity(MainActivity.class).setup()) {
       MainActivity m = ctrl.get();
       String[] settings = {
-        "执行日期",
-        "08:00",
-        "18:00",
-        "5 分钟内随机",
-        "改时间",
-        "执行内容",
-        "目标群",
-        "测试目标群",
-        "签到按钮",
-        "试跑路线 · 不提交群签到",
-        "手机设置",
-        "无障碍服务",
-        "锁屏密码",
-        "检查更新",
-        "使用说明"
+        "执行日期", "08:00", "18:00", "5 分钟内随机", "改时间", "考勤助手", "进入考勤页", "未确认时再提醒", "试跑考勤流程", "手机设置",
+        "无障碍服务", "锁屏密码", "检查更新", "使用说明"
       };
       for (String label : settings) assertNull(label, find(m.screen, label));
       assertNull(find(m.screen, "记录一"));
@@ -108,6 +90,8 @@ public class Android11Test {
       find(m.screen, "设置").performClick();
       for (String label : settings) assertNotNull(label, find(m.screen, label));
       assertNull(find(m.screen, "执行记录"));
+      for (String old : new String[] {"群签到", "目标群", "签到按钮", "校准  ›"})
+        assertNull(find(m.screen, old));
       assertNull(find(m.screen, "暂停计划"));
       m.onBackPressed();
       for (String label : settings) assertNull(label, find(m.screen, label));
@@ -166,7 +150,6 @@ public class Android11Test {
   Plan ready() {
     Plan p = Store.load(c);
     p.enabled = true;
-    p.group = false;
     p.masks[0] = Plan.valid(0);
     p.random[0] = true;
     Store.save(c, p);
@@ -204,16 +187,48 @@ public class Android11Test {
     assertTrue(Store.done(c).contains(old.id));
     assertEquals(1, Store.done(c).size());
     assertEquals(0, Store.prefs(c).getLong("run", 0));
-    assertTrue(Store.prefs(c).getString("log", "").contains("未补签"));
+    assertTrue(Store.prefs(c).getString("log", "").contains("未补打卡"));
   }
 
   @Test
-  public void calibrationClearsWhenGroupChanges() {
-    Plan p = ready();
-    Store.prefs(c).edit().putString("point", "x").commit();
-    p.name = "另一个群";
+  public void upgradeRetainsScheduleAndClearsRetiredData() {
+    Plan old = ready();
+    Store.prefs(c)
+        .edit()
+        .putBoolean("clock", true)
+        .putBoolean("group", true)
+        .putString("name", "test")
+        .putString("point", "v1")
+        .putInt("t0", 475)
+        .putInt("m2", 12)
+        .apply();
+    new Alarm().onReceive(c, new Intent(Intent.ACTION_MY_PACKAGE_REPLACED));
+    Plan p = Store.load(c);
+    assertTrue(p.enabled);
+    assertTrue(p.enter && p.remind);
+    assertEquals(475, p.minutes[0]);
+    assertTrue(p.random[0]);
+    assertEquals(12, p.mask(2));
+    assertEquals(old.seed, p.seed);
+    for (String name : new String[] {"name", "point", "group", "clock"})
+      assertFalse(Store.prefs(c).contains(name));
+    assertNotNull(c.getSystemService(AlarmManager.class).getNextAlarmClock());
+  }
+
+  @Test
+  public void upgradePausesPlansThatDidNotEnableAttendance() {
+    ready();
+    Store.prefs(c).edit().putBoolean("clock", false).putBoolean("group", true).apply();
+    new Alarm().onReceive(c, new Intent(Intent.ACTION_MY_PACKAGE_REPLACED));
+    assertFalse(Store.load(c).enabled);
+    assertNull(c.getSystemService(AlarmManager.class).getNextAlarmClock());
+    Plan p = Store.load(c);
+    p.enabled = true;
+    p.enter = false;
+    p.remind = false;
     Store.save(c, p);
-    assertFalse(Store.prefs(c).contains("point"));
+    assertTrue(Store.load(c).enabled);
+    assertFalse(Store.load(c).enter || Store.load(c).remind);
   }
 
   @Test
@@ -223,29 +238,5 @@ public class Android11Test {
     new Alarm().onReceive(c, new Intent(Alarm.RUN).putExtra("at", 2L));
     assertTrue(Store.done(c).isEmpty());
     assertFalse(Store.prefs(c).contains("run"));
-  }
-
-  AccessibilityNodeInfo node(String text, int y) {
-    AccessibilityNodeInfo n = AccessibilityNodeInfo.obtain();
-    n.setPackageName(Plan.PKG);
-    n.setClassName("android.view.View");
-    n.setText(text);
-    n.setEnabled(true);
-    n.setVisibleToUser(true);
-    n.setBoundsInScreen(new Rect(260, y, 820, y + 80));
-    return n;
-  }
-
-  @Test
-  public void recognizeOnlyAppropriateAreas() {
-    assertTrue(new Frame(node("运营群 (12)", 100), 1080, 2340).title("运营群"));
-    assertFalse(new Frame(node("运营群", 960), 1080, 2340).title("运营群"));
-    assertNotNull(new Frame(node("群签到", 2100), 1080, 2340).entry());
-    assertNull(new Frame(node("群签到", 420), 1080, 2340).entry());
-    assertNotNull(new Frame(node("签到", 1660), 1080, 2340).button());
-    assertNull(new Frame(node("签到", 120), 1080, 2340).button());
-    AccessibilityNodeInfo other = node("签到", 1660);
-    other.setPackageName("other.app");
-    assertNull(new Frame(other, 1080, 2340).button());
   }
 }

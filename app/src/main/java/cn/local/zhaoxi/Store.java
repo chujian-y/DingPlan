@@ -20,10 +20,16 @@ final class Store {
     Plan a = new Plan();
     if (!p.contains("seed")) p.edit().putLong("seed", new Random().nextLong()).commit();
     a.seed = p.getLong("seed", 0);
-    a.name = p.getString("name", "");
+    // A previous plan with only the discontinued task must not opt into attendance.
+    if (p.contains("group") || p.contains("clock") || p.contains("name") || p.contains("point")) {
+      SharedPreferences.Editor upgrade =
+          p.edit().remove("name").remove("point").remove("group").remove("clock");
+      if (!p.getBoolean("clock", true)) upgrade.putBoolean("on", false);
+      upgrade.apply();
+    }
     a.enabled = p.getBoolean("on", false);
-    a.clock = p.getBoolean("clock", true);
-    a.group = p.getBoolean("group", true);
+    a.enter = p.getBoolean("enter", true);
+    a.remind = p.getBoolean("remind", true);
     for (int i = 0; i < 2; i++) {
       a.minutes[i] = p.getInt("t" + i, a.minutes[i]);
       a.active[i] = p.getBoolean("a" + i, true);
@@ -36,17 +42,14 @@ final class Store {
   static void save(Context c, Plan a) {
     SharedPreferences p = prefs(c);
     SharedPreferences.Editor e = p.edit();
-    if (!a.name.equals(p.getString("name", ""))) e.remove("point");
-    e.putString("name", a.name)
-        .putBoolean("on", a.enabled)
-        .putBoolean("clock", a.clock)
-        .putBoolean("group", a.group);
+    e.putBoolean("on", a.enabled).putBoolean("enter", a.enter).putBoolean("remind", a.remind);
     for (int i = 0; i < 2; i++)
       e.putInt("t" + i, a.minutes[i])
           .putBoolean("a" + i, a.active[i])
           .putBoolean("r" + i, a.random[i]);
     for (int m = 0; m <= 12; m++) e.putInt("m" + m, a.masks[m]);
     e.commit();
+    if (!a.enabled || !a.remind) Reminder.clear(c);
   }
 
   static Set<String> done(Context c) {

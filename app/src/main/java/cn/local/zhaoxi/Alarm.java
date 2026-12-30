@@ -9,7 +9,7 @@ public final class Alarm extends BroadcastReceiver {
   static final String RUN = "cn.local.zhaoxi.RUN",
       TIMEOUT = "cn.local.zhaoxi.TIMEOUT",
       CANCEL = "cn.local.zhaoxi.CANCEL";
-  static final int NORMAL = 0, TEST = 1, TEACH = 2;
+  static final int NORMAL = 0, TEST = 1;
   static PowerManager.WakeLock cpu;
 
   static PendingIntent intent(Context c, String action, long value) {
@@ -50,12 +50,13 @@ public final class Alarm extends BroadcastReceiver {
     long stamp = in.getLongExtra("at", 0);
     SharedPreferences p = Store.prefs(c);
     long now = System.currentTimeMillis();
+    if (Reminder.handle(c, action, stamp)) return;
     if (CANCEL.equals(action)) {
       cancel(c, "手动停止");
       return;
     }
     if (TIMEOUT.equals(action)) {
-      if (stamp != 0 && p.getLong("run", 0) == stamp) cancel(c, "执行超时，请检查后台弹出权限和签到记录");
+      fail(c, stamp, "执行超时", "请检查后台弹出权限和考勤记录");
       return;
     }
     if (!RUN.equals(action)) {
@@ -63,7 +64,8 @@ public final class Alarm extends BroadcastReceiver {
           || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)
           || Intent.ACTION_TIME_CHANGED.equals(action)
           || Intent.ACTION_TIMEZONE_CHANGED.equals(action)) {
-        if (p.getLong("run", 0) != 0) cancel(c, "系统时间变化或设备重启，本次中止");
+        Reminder.clear(c);
+        if (p.getLong("run", 0) != 0) cancel(c, "系统时间变化、升级或重启，本次中止");
       }
       schedule(c);
       return;
@@ -77,14 +79,14 @@ public final class Alarm extends BroadcastReceiver {
       if (!a.active[i] || stamp != s.target || !a.selected(d) || now < s.open) continue;
       if (!Store.consume(c, s.id)) return;
       schedule(c);
-      if (!s.validAt(now)) Store.report(c, "时段已过", "系统延迟，未补签");
-      else begin(c, NORMAL, s.target, s.end);
+      if (!s.validAt(now)) Reminder.show(c, now, "时段已过", "系统延迟，未补打卡", true);
+      else begin(c, NORMAL);
       return;
     }
     schedule(c);
   }
 
-  static void begin(Context c, int mode, long target, long until) {
+  static void begin(Context c, int mode) {
     SharedPreferences p = Store.prefs(c);
     long token = System.currentTimeMillis();
     if (p.getLong("run", 0) != 0) {
@@ -94,27 +96,20 @@ public final class Alarm extends BroadcastReceiver {
       }
       cancel(c, "上一任务已过期");
     }
+    if (mode == NORMAL) Reminder.clear(c);
     if (!Store.installed(c)) {
-      Store.report(c, "无法启动", "没有找到钉钉");
+      Reminder.show(c, token, "无法启动", "没有找到钉钉", mode == NORMAL);
       return;
     }
     if (DingService.live == null) {
-      Store.report(c, "无法启动", "请开启朝夕打卡的无障碍服务");
+      Reminder.show(c, token, "无法启动", "请开启朝夕打卡的无障碍服务", mode == NORMAL);
       return;
     }
-    until = Math.min(until, token + (mode == TEACH ? 130000 : 95000));
-    if (until <= token) {
-      Store.report(c, "时段已过", "未开始操作");
-      return;
-    }
-    p.edit()
-        .putLong("run", token)
-        .putLong("until", until)
-        .putLong("target", target)
-        .putInt("mode", mode)
-        .commit();
-    Store.notify(
-        c, mode == NORMAL ? "正在执行计划" : mode == TEACH ? "校准按钮" : "试跑路线", "点「停止任务」可取消后续操作", true);
+    // The slot constrains launch time. Keep enough time to read the result at the end of a random
+    // window.
+    long until = token + 55000;
+    p.edit().putLong("run", token).putLong("until", until).putInt("mode", mode).commit();
+    Store.notify(c, mode == NORMAL ? "正在执行计划" : "考勤试跑", "点「停止任务」可取消后续操作", true);
     PowerManager pm = c.getSystemService(PowerManager.class);
     cpu = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "zhaoxi:run");
     cpu.acquire(140000);
@@ -123,18 +118,20 @@ public final class Alarm extends BroadcastReceiver {
           .setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, until + 2000, intent(c, TIMEOUT, token));
       DingService.live.wake(token);
     } catch (RuntimeException e) {
-      finish(c, token, "未能唤醒", "请检查后台弹出界面和锁屏显示权限");
+      fail(c, token, "未能唤醒", "请检查后台弹出界面和锁屏显示权限");
     }
   }
 
-  // Allow result collection and navigation to finish near the end of a slot.
-  // The original submission deadline lives separately in DingService and is never moved.
-  static void reserveCleanup(Context c, long token, long until) {
-    SharedPreferences p = Store.prefs(c);
-    if (p.getLong("run", 0) != token || until <= p.getLong("until", 0)) return;
-    p.edit().putLong("until", until).apply();
-    c.getSystemService(AlarmManager.class)
-        .setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, until + 2000, intent(c, TIMEOUT, token));
+  static void complete(Context c, long token, int mode, Rules.Result r) {
+    if (!release(c, token)) return;
+    String title = (mode == TEST ? "试跑 · " : "") + r.title;
+    if (r == Rules.Result.SUCCESS) Store.report(c, title, r.detail);
+    else Reminder.show(c, token, title, r.detail, mode == NORMAL);
+  }
+
+  static void fail(Context c, long token, String title, String info) {
+    boolean scheduled = Store.prefs(c).getInt("mode", TEST) == NORMAL;
+    if (release(c, token)) Reminder.show(c, token, title, info, scheduled);
   }
 
   static void cancel(Context c, String why) {
@@ -143,12 +140,16 @@ public final class Alarm extends BroadcastReceiver {
   }
 
   static void finish(Context c, long token, String title, String info) {
-    if (token == 0 || Store.prefs(c).getLong("run", 0) != token) return;
+    if (release(c, token)) Store.report(c, title, info);
+  }
+
+  private static boolean release(Context c, long token) {
+    if (token == 0 || Store.prefs(c).getLong("run", 0) != token) return false;
     Store.prefs(c).edit().remove("run").remove("until").commit();
     if (DingService.live != null) DingService.live.clear();
     c.getSystemService(AlarmManager.class).cancel(intent(c, TIMEOUT, 0));
     if (cpu != null && cpu.isHeld()) cpu.release();
     cpu = null;
-    Store.report(c, title, info);
+    return true;
   }
 }

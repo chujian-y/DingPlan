@@ -26,7 +26,9 @@ final class Frame {
 
     boolean click() {
       AccessibilityNodeInfo p = node;
-      for (int i = 0; i < 5 && p != null; i++, p = p.getParent()) {
+      for (int i = 0; i < 4 && p != null; i++, p = p.getParent()) {
+        if (!Plan.PKG.equals(string(p.getPackageName())) || p.isEditable() || p.isPassword())
+          return false;
         if (p.isEnabled()
             && p.isClickable()
             && p.isVisibleToUser()
@@ -38,8 +40,7 @@ final class Frame {
 
   final ArrayList<Item> items = new ArrayList<>();
   final int w, h, windowId;
-  boolean web, loading, blocked, draft;
-  AccessibilityNodeInfo list;
+  boolean loading, draft;
   int visited;
 
   Frame(AccessibilityNodeInfo root, int width, int height) {
@@ -61,8 +62,6 @@ final class Frame {
     Rect r = new Rect();
     n.getBoundsInScreen(r);
     if (n.isVisibleToUser() && r.intersect(0, 0, w, h)) {
-      if (string(n.getClassName()).contains("WebView")) web = true;
-      if (n.isScrollable() && r.height() > h / 3 && r.width() > w / 2 && list == null) list = n;
       // Never keep editor contents. A non-empty editor is a reason to leave the UI alone.
       if (n.isEditable()
           && !n.isShowingHintText()
@@ -74,7 +73,6 @@ final class Frame {
         if (!label.isEmpty() && label.length() < 160) {
           items.add(new Item(n, r, label));
           loading |= Rules.loading(label);
-          blocked |= Rules.block(label);
         }
       }
     }
@@ -90,74 +88,44 @@ final class Frame {
     return find(n -> n.text.equals(text)) != null;
   }
 
-  Item messages() {
+  Item workTab() {
+    Item work = find(n -> n.rect.centerY() > h * .79 && n.text.equals("工作台"));
+    if (work == null) return null;
     return find(
-        n -> n.rect.centerY() > h * .79 && n.text.matches("消息(?:[ ,，(（]?[0-9]+[+条未读消息)）]*)?"));
-  }
-
-  boolean tabs() {
-    return messages() != null && (has("工作台") || has("通讯录") || has("我的") || has("协作") || has("文档"));
-  }
-
-  boolean bottomTabs() {
-    return messages() != null
-        && find(
                 n ->
                     n.rect.centerY() > h * .79
-                        && Set.of("工作台", "通讯录", "我的", "协作", "文档").contains(n.text))
-            != null;
+                        && (n.text.startsWith("消息")
+                            || Set.of("通讯录", "我的", "协作", "文档").contains(n.text)))
+            == null
+        ? null
+        : work;
   }
 
-  boolean inbox(String group) {
-    if (!bottomTabs()) return false;
-    boolean heading = find(n -> n.rect.centerY() < h * .16 && n.text.equals("消息")) != null;
-    boolean groupVisible = chat(group) != null;
-    return (messages().selected() || heading || groupVisible) && (list != null || groupVisible);
-  }
-
-  boolean title(String group) {
-    return find(n -> n.rect.centerY() < h * .16 && Rules.sameGroup(n.text, group)) != null;
+  boolean atWork() {
+    Item work = workTab();
+    return work != null
+        && (work.selected()
+            || find(n -> n.rect.centerY() < h * .18 && n.text.equals("工作台")) != null);
   }
 
   Item entry() {
-    return find(n -> n.text.equals("群签到") && n.rect.centerY() > h * .58);
-  }
-
-  Item chat(String name) {
+    if (!atWork()) return null;
     Item result = null;
-    for (Item n : items)
-      if (n.text.equals(name) && n.rect.centerY() > h * .09 && n.rect.centerY() < h * .93) {
-        if (result != null && Math.abs(result.rect.centerY() - n.rect.centerY()) > h * .02)
-          return null;
-        result = n;
-      }
+    for (Item n : items) {
+      if (n.rect.centerY() < h * .09
+          || n.rect.centerY() > h * .79
+          || !(n.text.equals("去打卡") || n.text.equals("考勤打卡"))) continue;
+      if (result != null && !result.rect.equals(n.rect)) return null;
+      result = n;
+    }
     return result;
   }
 
-  boolean signPage(String cls) {
-    if (tabs() || entry() != null) return false;
-    String c = cls.toLowerCase(Locale.ROOT);
-    return web
-        || c.contains("lightapp")
-        || c.contains("webview")
-        || c.contains("miniapp")
-        || find(n -> n.rect.centerY() < h * .18 && (n.text.equals("群签到") || n.text.equals("签到")))
-            != null;
-  }
-
-  Item button() {
-    Item found = null;
-    for (Item n : items)
-      if (n.node.isEnabled()
-          && Rules.signButton(n.text)
-          && n.rect.centerY() > h * .24
-          && n.rect.centerY() < h * .96
-          && n.rect.centerX() > w * .17
-          && n.rect.centerX() < w * .83) {
-        if (found != null && Math.abs(n.rect.centerY() - found.rect.centerY()) > h * .035)
-          return null;
-        found = n;
-      }
-    return found;
+  boolean attendancePage() {
+    return workTab() == null
+        && (find(n -> n.rect.centerY() < h * .2 && n.text.equals("考勤打卡")) != null
+            || has("上班打卡")
+            || has("下班打卡")
+            || has("更新打卡"));
   }
 }

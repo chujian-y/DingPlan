@@ -15,7 +15,6 @@ public class PlanTest {
 
   private Plan plan() {
     Plan p = new Plan();
-    p.name = "测试群";
     p.enabled = true;
     p.seed = 23489;
     p.masks[0] = Plan.valid(0);
@@ -94,16 +93,14 @@ public class PlanTest {
   }
 
   @Test
-  public void noGroupNoPreparatoryOpen() {
+  public void noPreparatoryOpen() {
     Plan p = plan();
     p.random[1] = true;
-    p.group = false;
-    p.name = "";
     assertNull(p.validate());
     Plan.Slot s = p.slot(LocalDate.now(), 1, Z);
     assertEquals(s.target, s.open);
-    p.clock = false;
-    assertNotNull(p.validate());
+    p.enter = false;
+    assertNull(p.validate());
   }
 
   @Test
@@ -116,50 +113,36 @@ public class PlanTest {
     assertNotNull(p.validate());
     p.minutes[1] = 1435;
     assertNull(p.validate());
-    p.name = "";
-    assertNotNull(p.validate());
-    p.name = "a";
     p.active[0] = p.active[1] = false;
     assertNotNull(p.validate());
   }
 
   @Test
-  public void exactGroupAndEvidence() {
-    assertTrue(Rules.sameGroup("值班群（23）", "值班群"));
-    assertFalse(Rules.sameGroup("值班群2", "值班群"));
+  public void onlyExplicitClockSuccessCounts() {
     assertTrue(Rules.isClock("上班打卡成功"));
-    assertFalse(Rules.isClock("发送成功"));
-    assertFalse(Rules.signed("李某在北京签到 签到时间：3月8日"));
-    assertTrue(Rules.signed("签到成功"));
+    assertTrue(Rules.isClock("下班打卡成功，辛苦了"));
+    assertFalse(Rules.isClock("昨日上班打卡成功"));
+    assertFalse(Rules.isClock("上班打卡成功率"));
+    assertFalse(Rules.isClock("已打卡"));
+    assertFalse(Rules.isClock("打卡成功，请先完成人脸识别"));
+  }
+
+  @Test
+  public void verificationRequiresHandoff() {
+    for (String label : new String[] {"人脸识别", "请进行活体检测", "请正对镜头", "请先拍照", "请刷脸"}) {
+      assertEquals(label, Rules.Result.FACE, Rules.obstacle(label));
+    }
+    assertEquals(Rules.Result.BLOCKED, Rules.obstacle("人脸验证失败"));
+    assertEquals(Rules.Result.BLOCKED, Rules.obstacle("打卡失败"));
+    assertNull(Rules.obstacle("已进入考勤范围"));
     assertTrue(Rules.loading("正在定位中"));
-    assertTrue(Rules.block("请先拍照"));
-    assertTrue(Rules.block("定位失败"));
   }
 
   @Test
-  public void noTapBeforeOrAfterOrDuringPreview() {
-    assertTrue(Rules.mayTap(true, true, false, false, 5, 5, 10, false, Alarm.NORMAL));
-    assertFalse(Rules.mayTap(true, true, false, false, 4, 5, 10, false, Alarm.NORMAL));
-    assertFalse(Rules.mayTap(true, true, false, false, 10, 5, 10, false, Alarm.NORMAL));
-    assertFalse(Rules.mayTap(true, true, false, false, 6, 5, 10, true, Alarm.NORMAL));
-    assertFalse(Rules.mayTap(false, true, false, false, 6, 5, 10, false, Alarm.NORMAL));
-    assertFalse(Rules.mayTap(true, true, true, false, 6, 5, 10, false, Alarm.NORMAL));
-    assertFalse(Rules.mayTap(true, true, false, true, 6, 5, 10, false, Alarm.NORMAL));
-    assertFalse(Rules.mayTap(true, true, false, false, 6, 5, 10, false, Alarm.TEST));
-    assertFalse(Rules.mayTap(true, true, false, false, 6, 5, 10, false, Alarm.TEACH));
-  }
-
-  @Test
-  public void staleCalibration() {
-    int[] c = new int[25];
-    Arrays.fill(c, 0xffee9912);
-    Rules.Point m = Rules.Point.decode(new Rules.Point(1080, 2340, 540, 1450, "test", c).encode());
-    assertNotNull(m);
-    assertTrue(m.matches(c));
-    assertTrue(m.compatible(1080, 2340, "test"));
-    assertFalse(m.compatible(1080, 2320, "test"));
-    assertFalse(m.compatible(1080, 2340, "other"));
-    assertFalse(m.matches(new int[25]));
-    assertNull(Rules.Point.decode(""));
+  public void outsideOrNoFixIsNeverSuccess() {
+    for (String label :
+        new String[] {"不在考勤范围内", "当前不在打卡范围", "定位失败", "无法定位", "未进入考勤范围", "超出打卡范围", "未开启定位服务"}) {
+      assertEquals(label, Rules.Result.LOCATION, Rules.obstacle(label));
+    }
   }
 }

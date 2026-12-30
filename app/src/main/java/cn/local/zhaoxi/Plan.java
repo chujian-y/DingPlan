@@ -6,14 +6,13 @@ import java.util.*;
 
 final class Plan {
   static final String PKG = "com.alibaba.android.rimet";
-  static final int WINDOW = 300, PREPARE = 23;
+  static final int WINDOW = 300;
   final int[] minutes = {480, 1080};
   final boolean[] random = {false, false}, active = {true, true};
   // Zero represents the recurring selection. -1 inherits it; a month mask of 0 is deliberately
   // empty.
   final int[] masks = new int[13];
-  boolean enabled, clock = true, group = true;
-  String name = "";
+  boolean enabled, enter = true, remind = true;
   long seed;
 
   Plan() {
@@ -67,8 +66,6 @@ final class Plan {
     int gap = Math.abs(minutes[1] - minutes[0]);
     if (active[0] && active[1] && Math.min(gap, 1440 - gap) < (random[0] || random[1] ? 6 : 2))
       return "时段过近，请为两次执行留出间隔（随机 6 分钟，定时 2 分钟）";
-    if (!clock && !group) return "请至少选择一种任务";
-    if (group && name.isEmpty()) return "请填写完整群名，或关闭群签到";
     return null;
   }
 
@@ -77,12 +74,12 @@ final class Plan {
     final long start, open, target, end;
     final String id;
 
-    Slot(int i, String key, long t, int offset, boolean random, boolean group) {
+    Slot(int i, String key, long t, int offset, boolean random) {
       index = i;
       id = key;
       start = t;
       target = t + offset * 1000L;
-      open = group ? Math.max(t, target - PREPARE * 1000L) : target;
+      open = target;
       end = t + (random ? WINDOW : 105) * 1000L;
     }
 
@@ -96,7 +93,7 @@ final class Plan {
     long mix =
         seed ^ (d.toEpochDay() * 0x9E3779B97F4A7C15L) ^ (long) minutes[i] * 100003L ^ (i * 7919L);
     int offset = random[i] ? new Random(mix).nextInt(WINDOW) : 0;
-    return new Slot(i, d + "/" + i + "/" + minutes[i], start, offset, random[i], group);
+    return new Slot(i, d + "/" + i + "/" + minutes[i], start, offset, random[i]);
   }
 
   Slot next(long now, ZoneId zone, Set<String> consumed) {

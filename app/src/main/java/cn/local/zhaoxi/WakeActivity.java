@@ -103,7 +103,7 @@ public final class WakeActivity extends Activity {
   }
 
   void stop(String why) {
-    Alarm.finish(this, token, "本次未执行", why);
+    Alarm.fail(this, token, "本次未执行", why);
     finish();
   }
 
