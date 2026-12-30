@@ -162,7 +162,10 @@ public class UpdatesTest {
   public void userCanDeclineAndCurrentBuildNeedsNoInstall() throws Exception {
     try (var ctrl = Robolectric.buildActivity(MainActivity.class).setup()) {
       MainActivity a = ctrl.get();
-      assertNotNull(new Android11Test().find(a.root, "检查更新"));
+      Android11Test ui = new Android11Test();
+      assertNull(ui.find(a.screen, "检查更新"));
+      ui.find(a.screen, "设置").performClick();
+      assertNotNull(ui.find(a.screen, "检查更新"));
       a.updates.offer(release());
       AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
       assertEquals("下载并安装", dialog.getButton(-1).getText().toString());

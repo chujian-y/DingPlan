@@ -14,8 +14,8 @@ android {
         applicationId 'cn.local.zhaoxi'
         minSdk 30
         targetSdk 33
-        versionCode 3
-        versionName '1.1.0'
+        versionCode 4
+        versionName '1.1.1'
         buildConfigField "String", "UPDATE_ORIGIN", '"' + updateOrigin + '"'
     }
     buildTypes {

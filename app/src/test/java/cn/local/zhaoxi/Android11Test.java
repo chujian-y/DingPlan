@@ -43,9 +43,11 @@ public class Android11Test {
   public void setupAndEditCalendar() {
     try (var ctrl = Robolectric.buildActivity(MainActivity.class).setup()) {
       MainActivity m = ctrl.get();
+      assertNotNull(find(m.root, "暂无执行计划"));
+      assertNull(find(m.root, "开启计划"));
+      find(m.screen, "设置").performClick();
       assertNotNull(find(m.root, "08:00"));
       assertNotNull(find(m.root, "18:00"));
-      assertNotNull(find(m.root, "开启计划"));
       assertFalse(m.a.enabled);
       assertFalse(Vault.enabled(m));
       find(m.root, "编辑日期  ›").performClick();
@@ -61,6 +63,103 @@ public class Android11Test {
       find(m.root, "5 分钟内随机").performClick();
       assertTrue(Store.load(m).random[0]);
       assertFalse(Store.load(m).random[1]);
+      find(m.screen, "‹ 首页").performClick();
+      assertNotNull(find(m.root, "执行记录"));
+      find(m.screen, "设置").performClick();
+      assertTrue(((CheckBox) find(m.root, "5 分钟内随机")).isChecked());
+      assertNotNull(find(m.root, "每月 9–31 日"));
+    }
+  }
+
+  @Test
+  public void homeOnlyShowsPlanControlsAndHistory() {
+    Plan p = ready();
+    p.group = true;
+    p.name = "测试目标群";
+    Store.save(c, p);
+    Store.record(c, "记录一");
+    Store.record(c, "记录二");
+    Store.record(c, "记录三");
+    Store.record(c, "记录四");
+    try (var ctrl = Robolectric.buildActivity(MainActivity.class).setup()) {
+      MainActivity m = ctrl.get();
+      String[] settings = {
+        "执行日期",
+        "08:00",
+        "18:00",
+        "5 分钟内随机",
+        "改时间",
+        "执行内容",
+        "目标群",
+        "测试目标群",
+        "签到按钮",
+        "试跑路线 · 不提交群签到",
+        "手机设置",
+        "无障碍服务",
+        "锁屏密码",
+        "检查更新",
+        "使用说明"
+      };
+      for (String label : settings) assertNull(label, find(m.screen, label));
+      assertNull(find(m.screen, "记录一"));
+      assertNotNull(find(m.screen, "记录四"));
+      assertNotNull(find(m.screen, "全部记录  ›"));
+      assertNotNull(find(m.screen, "暂停计划"));
+      find(m.screen, "设置").performClick();
+      for (String label : settings) assertNotNull(label, find(m.screen, label));
+      assertNull(find(m.screen, "执行记录"));
+      assertNull(find(m.screen, "暂停计划"));
+      m.onBackPressed();
+      for (String label : settings) assertNull(label, find(m.screen, label));
+      find(m.screen, "暂停计划").performClick();
+      assertFalse(Store.load(m).enabled);
+      m.render();
+      assertNotNull(find(m.screen, "开启计划"));
+    }
+  }
+
+  @Test
+  public void settingsSurviveRefreshPermissionsAndRecreation() {
+    try (var ctrl = Robolectric.buildActivity(MainActivity.class).setup()) {
+      MainActivity m = ctrl.get();
+      find(m.screen, "设置").performClick();
+      Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(100));
+      m.scroll.scrollTo(0, m.dp(220));
+      assertEquals(m.dp(220), m.scroll.getScrollY());
+      Store.record(c, "状态更新");
+      Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(150));
+      ctrl.pause().resume();
+      assertEquals(m.dp(220), m.scroll.getScrollY());
+      assertNotNull(find(m.screen, "无障碍服务"));
+      ctrl.recreate();
+      m = ctrl.get();
+      Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(100));
+      assertEquals(m.dp(220), m.scroll.getScrollY());
+      assertNotNull(find(m.screen, "编辑日期  ›"));
+      find(m.screen, "‹ 首页").performClick();
+      assertEquals(0, m.scroll.getScrollY());
+      assertNotNull(find(m.screen, "状态更新"));
+      assertNull(find(m.screen, "无障碍服务"));
+    }
+  }
+
+  @Test
+  public void stoppingCurrentTaskKeepsScheduleEnabled() {
+    ready();
+    Store.prefs(c)
+        .edit()
+        .putLong("run", 45L)
+        .putLong("until", System.currentTimeMillis() + 90000)
+        .commit();
+    try (var ctrl = Robolectric.buildActivity(MainActivity.class).setup()) {
+      MainActivity m = ctrl.get();
+      assertNull(find(m.screen, "暂停计划"));
+      find(m.screen, "停止本次任务").performClick();
+      assertFalse(Store.prefs(c).contains("run"));
+      assertTrue(Store.load(c).enabled);
+      Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(150));
+      assertNotNull(find(m.screen, "暂停计划"));
+      assertNotNull(find(m.screen, "任务已停止 · 手动停止"));
     }
   }
 

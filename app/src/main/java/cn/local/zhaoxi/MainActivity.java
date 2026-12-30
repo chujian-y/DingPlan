@@ -23,7 +23,8 @@ public final class MainActivity extends Activity {
       RED = 0xffb34231,
       OK = 0xff087960;
   ScrollView scroll;
-  LinearLayout root;
+  LinearLayout screen, top, root;
+  boolean inSettings;
   Plan a;
   Updates updates;
   boolean foreground;
@@ -182,11 +183,18 @@ public final class MainActivity extends Activity {
   public void onCreate(Bundle b) {
     super.onCreate(b);
     updates = new Updates(this, b);
+    inSettings = b != null && b.getBoolean("settings");
+    screen = stack(false);
+    top = stack(true);
+    top.setPadding(dp(16), dp(12), dp(16), dp(4));
+    screen.addView(top, box(-1, -2));
     scroll = new ScrollView(this);
+    scroll.setId(R.id.plan_scroll);
     root = stack(false);
-    root.setPadding(dp(16), dp(12), dp(16), dp(36));
+    root.setPadding(dp(16), 0, dp(16), dp(36));
     scroll.addView(root);
-    setContentView(scroll);
+    screen.addView(scroll, box(-1, -1));
+    setContentView(screen);
     Store.prefs(this).registerOnSharedPreferenceChangeListener(observer);
   }
 
@@ -204,6 +212,7 @@ public final class MainActivity extends Activity {
 
   @Override
   protected void onSaveInstanceState(Bundle state) {
+    state.putBoolean("settings", inSettings);
     updates.save(state);
     super.onSaveInstanceState(state);
   }
@@ -241,12 +250,38 @@ public final class MainActivity extends Activity {
     refresh();
   }
 
+  void navigate(boolean settings) {
+    if (inSettings == settings) return;
+    inSettings = settings;
+    scroll.scrollTo(0, 0);
+    render();
+  }
+
+  @Override
+  public void onBackPressed() {
+    if (inSettings) navigate(false);
+    else super.onBackPressed();
+  }
+
+  TextView navLink(String label, Runnable action) {
+    TextView v = text(label, 16, BLUE);
+    v.setMinWidth(dp(60));
+    v.setMinHeight(dp(48));
+    v.setGravity(Gravity.CENTER);
+    click(v, action);
+    return v;
+  }
+
   void render() {
-    int y = scroll.getScrollY();
     a = Store.load(this);
     SharedPreferences p = Store.prefs(this);
+    top.removeAllViews();
     root.removeAllViews();
-    LinearLayout top = stack(true);
+    if (inSettings) renderSettings(p);
+    else renderHome(p);
+  }
+
+  void renderHome(SharedPreferences p) {
     ImageView mark = new ImageView(this);
     mark.setImageResource(R.drawable.mark);
     top.addView(mark, box(dp(35), dp(35)));
@@ -254,72 +289,121 @@ public final class MainActivity extends Activity {
     TextView brand = text("朝夕打卡", 22, INK);
     bold(brand);
     top.addView(brand, flex());
-    TextView check = text("检查更新", 14, BLUE);
-    check.setMinHeight(dp(46));
-    check.setGravity(Gravity.CENTER);
-    click(check, updates::check);
-    top.addView(check);
-    gap(top, 16);
-    TextView help = text("使用说明", 14, BLUE);
-    help.setMinHeight(dp(46));
-    help.setGravity(Gravity.CENTER);
-    click(help, this::help);
-    top.addView(help);
-    root.addView(top);
+    TextView settings = navLink("设置", () -> navigate(true));
+    settings.setBackground(bg(PALE, 16));
+    settings.setMinWidth(dp(76));
+    top.addView(settings);
     LinearLayout hero = card();
     GradientDrawable gradient =
         new GradientDrawable(
             GradientDrawable.Orientation.TL_BR, new int[] {0xff132952, 0xff2753ae});
     gradient.setCornerRadius(dp(22));
     hero.setBackground(gradient);
+    hero.setPadding(dp(20), dp(20), dp(20), dp(20));
     long next = p.getLong("next", 0), opening = p.getLong("open", 0);
     boolean busy = p.getLong("run", 0) != 0;
     boolean ready = Store.installed(this) && DingService.live != null && Alarm.exact(this);
-    String status = busy ? "正在执行" : !a.enabled ? "计划已暂停" : !ready || next == 0 ? "请检查权限" : "计划运行中";
-    hero.addView(text("●  " + status, 14, a.enabled && ready ? 0xff91f4d5 : 0xffffd89b));
-    String nextLabel =
-        a.enabled && next != 0
-            ? Store.when(next, "M 月 d 日   HH:mm:ss")
-            : a.validate() == null ? "计划已就绪" : "设置你的计划";
-    TextView big = text(nextLabel, 25, WHITE);
+    String issue = a.validate();
+    boolean scheduled = a.enabled && next > 0;
+    String status =
+        busy
+            ? "正在执行"
+            : !a.enabled
+                ? issue == null ? "计划已暂停" : "尚未开启"
+                : !ready || !scheduled ? "请检查权限" : "计划运行中";
+    hero.addView(text("●  " + status, 14, busy || scheduled && ready ? 0xff91f4d5 : 0xffffd89b));
+    gap(hero, 9);
+    String headline;
+    String detail;
+    if (scheduled) {
+      headline = Store.when(next, "M 月 d 日   HH:mm:ss");
+      detail =
+          opening > 0 && opening < next
+              ? "下次签到  ·  预计 " + Store.when(opening, "HH:mm:ss") + " 打开钉钉"
+              : "下次执行  ·  " + taskLabel();
+    } else if (busy) {
+      headline = "任务进行中";
+      detail = "结束后可在下方查看执行记录";
+    } else if (issue != null) {
+      headline = "暂无执行计划";
+      detail = "请先选择执行日期".equals(issue) ? "点右上角「设置」选择执行日期和时间" : issue;
+    } else {
+      headline = a.enabled ? "暂无下次执行时间" : "计划已就绪";
+      detail = a.enabled ? "请在「设置」中检查手机权限" : taskLabel() + "  ·  开启后按计划执行";
+    }
+    TextView big = text(headline, 25, WHITE);
     bold(big);
     hero.addView(big);
-    String sub =
-        a.enabled && next != 0
-            ? ((opening < next ? "预计 " + Store.when(opening, "HH:mm:ss") + " 打开钉钉，随后签到" : "下次启动时间")
-                + "  ·  手机本地时间")
-            : a.validate() != null ? a.validate() : "开启后按选定日期和时段执行";
-    hero.addView(text(sub, 13, 0xffd7e4ff));
-    gap(hero, 12);
-    hero.addView(
-        button(
-            busy ? "停止本次任务" : a.enabled ? "暂停计划" : "开启计划",
-            false,
-            () -> {
-              if (busy) {
-                Alarm.cancel(this, "手动停止");
-                return;
-              }
-              if (a.enabled) {
-                a.enabled = false;
-                save();
-                return;
-              }
-              if (a.validate() != null) {
-                toast(a.validate());
-                return;
-              }
-              if (!prerequisites()) return;
-              confirm(
-                  "开启定时任务",
-                  summary() + "\n\n打开钉钉可能触发已开通的极速打卡。请确认符合所在组织的考勤要求。",
-                  "开启",
-                  () -> {
-                    a.enabled = true;
-                    save();
-                  });
-            }),
-        box(-1, -2));
+    hero.addView(text(detail, 14, 0xffd7e4ff));
+    if (busy || a.enabled || issue == null) {
+      gap(hero, 14);
+      hero.addView(
+          button(busy ? "停止本次任务" : a.enabled ? "暂停计划" : "开启计划", false, () -> controlPlan(busy)),
+          box(-1, -2));
+    }
+    LinearLayout b = card();
+    String logs = p.getString("log", "");
+    title(b, "执行记录", logs.isEmpty() ? null : "全部记录  ›", this::history);
+    if (logs.isEmpty()) {
+      gap(b, 24);
+      ImageView empty = new ImageView(this);
+      empty.setImageResource(R.drawable.empty_history);
+      b.addView(empty, box(-1, dp(78)));
+      gap(b, 10);
+      TextView hint = text("暂无执行记录", 15, MUTE);
+      hint.setGravity(Gravity.CENTER);
+      b.addView(hint);
+      gap(b, 24);
+      return;
+    }
+    int shown = 0;
+    for (String entry : logs.split("\n")) {
+      if (shown == 3) break;
+      if (shown++ > 0) line(b);
+      String[] fields = entry.split("  ", 2);
+      if (fields.length == 2) b.addView(text(fields[0], 13, MUTE));
+      b.addView(text(fields[fields.length - 1], 15, INK));
+    }
+  }
+
+  String taskLabel() {
+    return a.clock ? (a.group ? "极速打卡和群签到" : "极速打卡") : "群签到";
+  }
+
+  void controlPlan(boolean stopTask) {
+    if (stopTask) {
+      Alarm.cancel(this, "手动停止");
+      return;
+    }
+    if (Store.prefs(this).getLong("run", 0) != 0) {
+      render();
+      return;
+    }
+    if (a.enabled) {
+      a.enabled = false;
+      save();
+      return;
+    }
+    if (a.validate() != null || !prerequisites()) return;
+    confirm(
+        "开启定时任务",
+        summary() + "\n\n打开钉钉可能触发已开通的极速打卡。请确认符合所在组织的考勤要求。",
+        "开启",
+        () -> {
+          a.enabled = true;
+          save();
+        });
+  }
+
+  void renderSettings(SharedPreferences p) {
+    top.addView(navLink("‹ 首页", () -> navigate(false)));
+    TextView heading = text("设置", 20, INK);
+    heading.setGravity(Gravity.CENTER);
+    bold(heading);
+    top.addView(heading, flex());
+    top.addView(navLink("使用说明", this::help));
+    LinearLayout version = card();
+    title(version, "朝夕打卡  v" + BuildConfig.VERSION_NAME, "检查更新", updates::check);
     LinearLayout b = card();
     title(b, "执行日期", "编辑日期  ›", this::dates);
     String mask = Plan.days(a.masks[0]);
@@ -411,7 +495,7 @@ public final class MainActivity extends Activity {
     b.addView(button("试跑路线 · 不提交群签到", false, () -> trial(false)), box(-1, -2));
     b.addView(text("打开钉钉就可能触发极速打卡，试跑和校准时也一样。", 13, MUTE));
     b = card();
-    title(b, "手机设置", "设置指引  ›", this::help);
+    title(b, "手机设置", null, null);
     item(
         b,
         "无障碍服务",
@@ -434,22 +518,6 @@ public final class MainActivity extends Activity {
                       .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())));
     }
     if (!Alarm.exact(this)) item(b, "闹钟权限", "定时执行需要权限", text("去开启  ›", 14, BLUE), this::exact);
-    b = card();
-    title(b, "执行记录", "全部记录  ›", this::history);
-    String logs = p.getString("log", "");
-    if (logs.isEmpty()) b.addView(text("暂无记录，建议先试跑一次", 14, MUTE));
-    else
-      for (String s : Arrays.stream(logs.split("\n")).limit(3).toArray(String[]::new)) {
-        b.addView(text(s, 14, MUTE));
-        gap(b, 5);
-      }
-    gap(root, 14);
-    TextView foot = text("朝夕打卡   " + BuildConfig.VERSION_NAME + "     ·     检查更新", 13, BLUE);
-    foot.setMinHeight(dp(44));
-    click(foot, updates::check);
-    foot.setGravity(Gravity.CENTER);
-    root.addView(foot);
-    scroll.post(() -> scroll.scrollTo(0, y));
   }
 
   void chooseTime(int i) {
@@ -622,11 +690,11 @@ public final class MainActivity extends Activity {
             + "2. 在本应用设置日期、时间和任务。所有启用任务共用日期和时段。\n\n"
             + "3. 允许无障碍、自启动、后台弹出、锁屏显示及通知，应用智能省电设为无限制。\n\n"
             + "4. 试跑会打开钉钉，但不会提交群签到。按钮识别失败时再点校准，待蓝色提示条出现后点按钮中心。校准只在本机记录位置和颜色。\n\n"
-            + "5. 开启计划。锁屏或重启后请核对首次执行，遇到拍照、验证或定位异常请手动处理。结果以钉钉为准。");
+            + "5. 返回首页，点「开启计划」。锁屏或重启后请核对首次执行，遇到拍照、验证或定位异常请手动处理。结果以钉钉为准。");
   }
 
   String summary() {
-    StringBuilder s = new StringBuilder(a.clock ? (a.group ? "极速打卡和群签到" : "打开钉钉触发极速打卡") : "群签到");
+    StringBuilder s = new StringBuilder(a.clock && !a.group ? "打开钉钉触发极速打卡" : taskLabel());
     if (a.group) s.append("\n目标群　").append(a.name);
     for (int i = 0; i < 2; i++)
       if (a.active[i]) s.append("\n").append(a.range(i)).append(a.random[i] ? " 内随机" : " 启动");
