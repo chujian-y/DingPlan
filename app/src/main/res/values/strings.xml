@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">朝夕打卡</string>
+    <string name="service_name">朝夕打卡 · 钉钉操作</string>
+    <string name="why">仅在任务期间识别钉钉界面并操作指定群的签到入口。校准时会读取屏幕，在本机核对按钮颜色，不保存截图或上传内容。若另行启用锁屏密码，会尝试操作系统解锁界面。可随时关闭。</string>
+    <style name="Theme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">#F4F6FB</item>
+        <item name="android:navigationBarColor">#F4F6FB</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowBackground">#F4F6FB</item>
+        <item name="android:colorAccent">#265BE1</item>
+    </style>
+</resources>
