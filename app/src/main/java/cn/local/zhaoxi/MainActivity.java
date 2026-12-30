@@ -25,6 +25,7 @@ public final class MainActivity extends Activity {
   ScrollView scroll;
   LinearLayout root;
   Plan a;
+  Updates updates;
   boolean foreground;
   final Handler h = new Handler(Looper.getMainLooper());
   final SharedPreferences.OnSharedPreferenceChangeListener observer =
@@ -180,6 +181,7 @@ public final class MainActivity extends Activity {
   @Override
   public void onCreate(Bundle b) {
     super.onCreate(b);
+    updates = new Updates(this, b);
     scroll = new ScrollView(this);
     root = stack(false);
     root.setPadding(dp(16), dp(12), dp(16), dp(36));
@@ -197,6 +199,13 @@ public final class MainActivity extends Activity {
       Alarm.cancel(this, "任务已过期");
     if (p.getBoolean("on", false) && p.getLong("next", 0) == 0) Alarm.schedule(this);
     render();
+    updates.onResume();
+  }
+
+  @Override
+  protected void onSaveInstanceState(Bundle state) {
+    updates.save(state);
+    super.onSaveInstanceState(state);
   }
 
   @Override
@@ -207,6 +216,7 @@ public final class MainActivity extends Activity {
 
   @Override
   public void onDestroy() {
+    updates.close();
     Store.prefs(this).unregisterOnSharedPreferenceChangeListener(observer);
     h.removeCallbacksAndMessages(null);
     super.onDestroy();
@@ -244,6 +254,12 @@ public final class MainActivity extends Activity {
     TextView brand = text("朝夕打卡", 22, INK);
     bold(brand);
     top.addView(brand, flex());
+    TextView check = text("检查更新", 14, BLUE);
+    check.setMinHeight(dp(46));
+    check.setGravity(Gravity.CENTER);
+    click(check, updates::check);
+    top.addView(check);
+    gap(top, 16);
     TextView help = text("使用说明", 14, BLUE);
     help.setMinHeight(dp(46));
     help.setGravity(Gravity.CENTER);
@@ -428,7 +444,9 @@ public final class MainActivity extends Activity {
         gap(b, 5);
       }
     gap(root, 14);
-    TextView foot = text("朝夕打卡   1.0.1     ·     仅本机运行", 12, MUTE);
+    TextView foot = text("朝夕打卡   " + BuildConfig.VERSION_NAME + "     ·     检查更新", 13, BLUE);
+    foot.setMinHeight(dp(44));
+    click(foot, updates::check);
     foot.setGravity(Gravity.CENTER);
     root.addView(foot);
     scroll.post(() -> scroll.scrollTo(0, y));

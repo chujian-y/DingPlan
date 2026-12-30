@@ -1,14 +1,29 @@
 plugins { id 'com.android.application' }
 
+def updateOrigin = providers.gradleProperty("updateOrigin")
+        .orElse(providers.environmentVariable("DINGPLAN_UPDATE_ORIGIN")).getOrElse("")
+if (updateOrigin && !(updateOrigin ==~ /https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9_-]+)*/)) {
+    throw new GradleException("updateOrigin must be an HTTPS base without a trailing slash")
+}
+
 android {
+    buildFeatures { buildConfig true }
     namespace 'cn.local.zhaoxi'
     compileSdk 36
     defaultConfig {
         applicationId 'cn.local.zhaoxi'
         minSdk 30
         targetSdk 33
-        versionCode 2
-        versionName '1.0.1'
+        versionCode 3
+        versionName '1.1.0'
+        buildConfigField "String", "UPDATE_ORIGIN", '"' + updateOrigin + '"'
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt")
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -23,6 +38,7 @@ android {
 }
 
 dependencies {
+    implementation 'androidx.core:core:1.17.0'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.14.1'
 }
