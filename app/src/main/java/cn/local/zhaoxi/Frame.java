@@ -17,6 +17,13 @@ final class Frame {
       text = s;
     }
 
+    boolean selected() {
+      AccessibilityNodeInfo p = node;
+      for (int i = 0; i < 3 && p != null; i++, p = p.getParent())
+        if (p.isSelected() || p.isChecked()) return true;
+      return false;
+    }
+
     boolean click() {
       AccessibilityNodeInfo p = node;
       for (int i = 0; i < 5 && p != null; i++, p = p.getParent()) {
@@ -30,12 +37,13 @@ final class Frame {
   }
 
   final ArrayList<Item> items = new ArrayList<>();
-  final int w, h;
-  boolean web, loading, blocked;
+  final int w, h, windowId;
+  boolean web, loading, blocked, draft;
   AccessibilityNodeInfo list;
   int visited;
 
   Frame(AccessibilityNodeInfo root, int width, int height) {
+    windowId = root.getWindowId();
     w = width;
     h = height;
     read(root, 0);
@@ -55,6 +63,11 @@ final class Frame {
     if (n.isVisibleToUser() && r.intersect(0, 0, w, h)) {
       if (string(n.getClassName()).contains("WebView")) web = true;
       if (n.isScrollable() && r.height() > h / 3 && r.width() > w / 2 && list == null) list = n;
+      // Never keep editor contents. A non-empty editor is a reason to leave the UI alone.
+      if (n.isEditable()
+          && !n.isShowingHintText()
+          && n.getText() != null
+          && n.getText().length() > 0) draft = true;
       if (!n.isEditable() && !n.isPassword()) {
         String label = string(n.getText());
         if (label.isEmpty()) label = string(n.getContentDescription());
@@ -84,6 +97,22 @@ final class Frame {
 
   boolean tabs() {
     return messages() != null && (has("工作台") || has("通讯录") || has("我的") || has("协作") || has("文档"));
+  }
+
+  boolean bottomTabs() {
+    return messages() != null
+        && find(
+                n ->
+                    n.rect.centerY() > h * .79
+                        && Set.of("工作台", "通讯录", "我的", "协作", "文档").contains(n.text))
+            != null;
+  }
+
+  boolean inbox(String group) {
+    if (!bottomTabs()) return false;
+    boolean heading = find(n -> n.rect.centerY() < h * .16 && n.text.equals("消息")) != null;
+    boolean groupVisible = chat(group) != null;
+    return (messages().selected() || heading || groupVisible) && (list != null || groupVisible);
   }
 
   boolean title(String group) {

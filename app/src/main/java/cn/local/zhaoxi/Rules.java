@@ -8,7 +8,8 @@ final class Rules {
     LIST,
     CHAT,
     PAGE,
-    RESULT
+    RESULT,
+    RETURN
   }
 
   private static final Pattern MEMBERS = Pattern.compile("\\s*[（(]\\d+[）)]$");

@@ -115,7 +115,8 @@ final class Calibration {
                 return;
               }
               if (fresh.find(n -> Rules.signed(n.text) || n.text.equals("已签到")) != null) {
-                s.stop("页面显示已签到，未重复点击");
+                s.signWindow = fresh.windowId;
+                s.returnToMessages("页面显示已签到，未重复点击", true);
                 return;
               }
               if (!s.mark.matches(colors)) {

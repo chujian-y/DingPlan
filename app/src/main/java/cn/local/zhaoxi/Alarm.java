@@ -127,6 +127,16 @@ public final class Alarm extends BroadcastReceiver {
     }
   }
 
+  // Allow result collection and navigation to finish near the end of a slot.
+  // The original submission deadline lives separately in DingService and is never moved.
+  static void reserveCleanup(Context c, long token, long until) {
+    SharedPreferences p = Store.prefs(c);
+    if (p.getLong("run", 0) != token || until <= p.getLong("until", 0)) return;
+    p.edit().putLong("until", until).apply();
+    c.getSystemService(AlarmManager.class)
+        .setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, until + 2000, intent(c, TIMEOUT, token));
+  }
+
   static void cancel(Context c, String why) {
     long token = Store.prefs(c).getLong("run", 0);
     if (token != 0) finish(c, token, "任务已停止", why);

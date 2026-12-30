@@ -17,6 +17,11 @@ public final class DingService extends AccessibilityService {
   boolean clockSeen, sent, enteredRoute, tabClicked;
   String window = "";
   Rules.Stage stage;
+  BackToMessages navigation;
+  String outcome;
+  int signWindow;
+  long wrapEnd;
+  long lostSince;
   Rules.Point mark;
   View overlay;
   OwnerUnlock unlock;
@@ -104,6 +109,11 @@ public final class DingService extends AccessibilityService {
     stable = 0;
     seenAt = 0;
     stage = null;
+    navigation = null;
+    outcome = null;
+    wrapEnd = 0;
+    lostSince = 0;
+    signWindow = -1;
     window = "";
     clockSeen = false;
     sent = false;
@@ -137,7 +147,67 @@ public final class DingService extends AccessibilityService {
   }
 
   void stop(String text) {
+    if (stage == Rules.Stage.RETURN) {
+      end(outcome + " · 未确认返回消息页");
+      return;
+    }
     end(sent ? "已点群签到，结果待核对" : text);
+  }
+
+  void watchUntil(long time) {
+    wrapEnd = time;
+    h.removeCallbacks(watch);
+    h.postDelayed(watch, Math.max(1, time - now()));
+    Alarm.reserveCleanup(this, token, time);
+  }
+
+  void returnToMessages(String result, boolean confirmed) {
+    if (!alive()) return;
+    if (mode != Alarm.NORMAL || !enteredRoute || !a.group) {
+      end(result);
+      return;
+    }
+    if (stage == Rules.Stage.RETURN) return;
+    outcome = result;
+    stage = Rules.Stage.RETURN;
+    long start = now();
+    navigation = new BackToMessages(a.name, signWindow, start, confirmed);
+    watchUntil(start + BackToMessages.LIMIT_MS);
+    again(550);
+  }
+
+  void navigate(Frame f, long t) {
+    switch (navigation.next(f, window, t)) {
+      case DONE:
+        end(outcome + " · 已返回消息页");
+        return;
+      case HALT:
+        stop("返回中止");
+        return;
+      case WAIT:
+        again(450);
+        return;
+      case BACK:
+        if (!sameDingWindow(f) || !performGlobalAction(GLOBAL_ACTION_BACK)) {
+          stop("返回中止");
+          return;
+        }
+        break;
+      case MESSAGES:
+        if (!sameDingWindow(f) || !click(f.messages())) {
+          stop("无法切换消息页");
+          return;
+        }
+        break;
+    }
+    again(850);
+  }
+
+  private boolean sameDingWindow(Frame f) {
+    AccessibilityNodeInfo root = getRootInActiveWindow();
+    return root != null
+        && root.getWindowId() == f.windowId
+        && Plan.PKG.equals(Frame.string(root.getPackageName()));
   }
 
   @Override
@@ -151,11 +221,11 @@ public final class DingService extends AccessibilityService {
     for (CharSequence value : e.getText()) {
       String msg = Frame.string(value);
       if (Rules.isClock(msg)) clockSeen = true;
-      if (sent && Rules.signed(msg)) {
-        end("收到群签到成功提示");
+      if (stage == Rules.Stage.RESULT && sent && Rules.signed(msg)) {
+        returnToMessages("收到群签到成功提示", true);
         return;
       }
-      if (sent && msg.contains("签到失败")) {
+      if (stage == Rules.Stage.RESULT && sent && msg.contains("签到失败")) {
         end("群签到失败，请手动检查");
         return;
       }
@@ -190,28 +260,41 @@ public final class DingService extends AccessibilityService {
       return;
     }
     long t = now();
-    if (t >= deadline || t < started) {
+    if (t >= (wrapEnd != 0 ? wrapEnd : deadline) || t < started) {
       stop("已超出时段，未继续操作");
       return;
     }
-    if (stage == Rules.Stage.RESULT && t - entered > 10000) {
-      end("已点群签到，结果待核对");
-      return;
-    }
+    // A page closing can leave the active window briefly empty.
     if (getSystemService(KeyguardManager.class).isKeyguardLocked()) {
       stop("手机仍处于锁屏状态");
       return;
     }
     Frame f = frame();
     if (f == null) {
+      if (lostSince == 0) lostSince = t;
+      if ((stage == Rules.Stage.RETURN || stage == Rules.Stage.RESULT) && t - lostSince < 1400) {
+        if (stage == Rules.Stage.RETURN) navigation.next(null, window, t);
+        again(250);
+        return;
+      }
       if (seenAt == 0 && t - started < 14000) again(500);
       else stop("钉钉未在前台，已停止");
       return;
     }
+    lostSince = 0;
+    if (stage == Rules.Stage.RETURN) {
+      navigate(f, t);
+      return;
+    }
     if (seenAt == 0) seenAt = t;
     if (stage == Rules.Stage.RESULT) {
-      if (f.signPage(window) && f.find(n -> Rules.signed(n.text)) != null) end("签到页面显示成功");
-      else again(600);
+      if (f.signPage(window) && f.find(n -> Rules.signed(n.text)) != null)
+        returnToMessages("签到页面显示成功", true);
+      else if (t - entered >= 10000) {
+        if (f.bottomTabs() || (f.title(a.name) && f.entry() != null))
+          returnToMessages("已点群签到，结果待核对", false);
+        else end("已点群签到，结果待核对 · 未确认返回消息页");
+      } else again(600);
       return;
     }
     if (f.w >= f.h) {
@@ -304,7 +387,8 @@ public final class DingService extends AccessibilityService {
       return;
     }
     if (f.find(n -> Rules.signed(n.text) || n.text.equals("已签到")) != null) {
-      stop("页面显示已签到，未重复点击");
+      signWindow = f.windowId;
+      returnToMessages("页面显示已签到，未重复点击", true);
       return;
     }
     if (stable == 0) stable = t;
@@ -359,6 +443,7 @@ public final class DingService extends AccessibilityService {
       stop("不符合提交条件，未点击");
       return;
     }
+    signWindow = f.windowId;
     sent = true;
     stage = Rules.Stage.RESULT;
     entered = now();
@@ -373,6 +458,7 @@ public final class DingService extends AccessibilityService {
       end("未能派发点击，请手动核对");
       return;
     }
+    watchUntil(entered + 12000);
     again(650);
   }
 }

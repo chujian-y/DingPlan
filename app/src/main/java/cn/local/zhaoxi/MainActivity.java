@@ -360,7 +360,7 @@ public final class MainActivity extends Activity {
     title(b, "执行内容", null, null);
     item(b, "极速打卡", "打开钉钉，等待打卡提示", toggle(a.clock, "极速打卡", v -> a.clock = v), null);
     line(b);
-    item(b, "群签到", "核对群名，定位后点击签到", toggle(a.group, "群签到", v -> a.group = v), null);
+    item(b, "群签到", "签到结束后自动返回消息页", toggle(a.group, "群签到", v -> a.group = v), null);
     if (a.group) {
       item(
           b,
@@ -428,7 +428,7 @@ public final class MainActivity extends Activity {
         gap(b, 5);
       }
     gap(root, 14);
-    TextView foot = text("朝夕打卡   1.0.0     ·     仅本机运行", 12, MUTE);
+    TextView foot = text("朝夕打卡   1.0.1     ·     仅本机运行", 12, MUTE);
     foot.setGravity(Gravity.CENTER);
     root.addView(foot);
     scroll.post(() -> scroll.scrollTo(0, y));
